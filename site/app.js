@@ -28,7 +28,9 @@
   ];
   const CARE_FN = Object.fromEntries(CARE_OPTS.map(([k, , f]) => [k, f]));
   const CARE_NAME = Object.fromEntries(CARE_OPTS.map(([k, l]) => [k, l]));
-  const BRAND_LABEL = { uniqlo: "ユニクロ", gu: "GU", muji: "無印良品" };
+  const BRAND_LABEL = { uniqlo: "ユニクロ", gu: "GU", workman: "ワークマン", muji: "無印良品" };
+  // 画像を載せないブランド(運営の方針で画像は表示しない。商品名と公式ページへのリンクだけ)
+  const NO_IMG_BRANDS = new Set(["workman"]);
   const MAX_CMP = 4;
   const PAGE = 60;
   const SYNTHETIC = ["ポリエステル", "ナイロン", "アクリル", "ポリウレタン", "ポリプロピレン"];
@@ -344,7 +346,7 @@
   function renderFilters() {
     const html = [];
     const bc = countBy("brand", (p) => p.b);
-    const allBrands = ["uniqlo", "gu", "muji"].filter((b) => DATA.brands[b] || bc.has(b));
+    const allBrands = ["uniqlo", "gu", "workman", "muji"].filter((b) => DATA.brands[b] || bc.has(b));
     html.push(group("brand", "ブランド", S.brands.size, chipList("brand", allBrands.map((b) => [b, bc.get(b) || 0]), S.brands, (b) => BRAND_LABEL[b] || b)));
 
     // 洗濯・乾燥: 公式の洗濯表示と、素材から見た乾燥機の目安
@@ -490,7 +492,7 @@
   function img(p, cls = "", src = p.img) {
     if (!CONFIG.images) return placeholder(p);
     return src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="${cls}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'noimg',textContent:'画像なし'}))">`
-      : `<span class="noimg">画像なし</span>`;
+      : NO_IMG_BRANDS.has(p.b) ? `<span class="noimg">画像は${esc(BRAND_LABEL[p.b])}の公式サイトで</span>` : `<span class="noimg">画像なし</span>`;
   }
   // ★の評価(公式の平均と件数をそのまま出す。評価なしは出さない)
   function stars(p) {
@@ -542,7 +544,7 @@
     return `<article class="card">
       <button class="card-img" data-open="${p.id}" aria-label="${esc(p.n)}の詳細">${img(p, "", cardImgSrc(p))}</button>
       <div class="card-body">
-        <div class="card-brand"><span class="bn">${BRAND_LABEL[p.b]}</span><span class="card-meta">${esc(p.cat)}・${esc(p.g)}${p.thick !== "ふつう" ? `・<span class="thick ${p.thick === "厚手" ? "th-k" : "th-n"}">${p.thick}</span>` : ""}${p.v > 1 ? `・${p.v}タイプ` : ""}</span></div>
+        <div class="card-brand"><span class="bn">${BRAND_LABEL[p.b]}</span><span class="card-meta">${esc(p.cat)}${p.g ? `・${esc(p.g)}` : ""}${p.thick !== "ふつう" ? `・<span class="thick ${p.thick === "厚手" ? "th-k" : "th-n"}">${p.thick}</span>` : ""}${p.v > 1 ? `・${p.v}タイプ` : ""}</span></div>
         ${cardColors(p)}
         <button class="card-name" data-open="${p.id}">${esc(p.n)}</button>
         ${stars(p)}
@@ -829,7 +831,7 @@
         <div>${priceHtml(p)} <span class="note">取得時点の価格</span></div>
         <dl class="kv">
           <dt>ブランド</dt><dd>${BRAND_LABEL[p.b]}</dd>
-          <dt>対象</dt><dd>${esc(p.g)}</dd>
+          <dt>対象</dt><dd>${esc(p.g || "公式に記載なし")}</dd>
           <dt>カテゴリ</dt><dd>${esc(p.cat)}</dd>
           <dt>素材</dt><dd>${parts}${p.alt ? `<br><span class="note">※色や生産時期で組成が異なります(代表的な1つを表示)。公式で確認してください</span>` : ""}</dd>
           <dt>厚さの目安</dt><dd>${p.thick} <span class="note">(商品名などから推定)</span></dd>
@@ -922,7 +924,7 @@
       <h3>データについて</h3>
       <p>${esc(b) || "データなし"}</p>
       <p>商品名・価格・素材・色・サイズ・評価は、各ブランドの公式サイトで公開されている情報を取得時点で集めたものです。価格や在庫は変わります。<b>購入前に必ず公式サイトで確認してください。</b></p>
-      <p>商品画像は公式サイト上の画像を直接表示しており、このサイトには保存していません。</p>
+      <p>ユニクロ・GU の商品画像は公式サイト上の画像を直接表示しており、このサイトには保存していません。ワークマンの商品は画像を載せていません(商品名から公式ページで確認できます)。ワークマンは1商品につき1ページだけを読んでいるため、色・サイズの一覧と評価はありません。</p>
       <h3>厚さの目安・価格表示</h3>
       <p>「厚さの目安」は商品名・公式の機能表示・中わたの有無から推定しています(例: エアリズム・シアー → 薄手、極暖・ダウン・ボア → 厚手)。「値下げ」「期間限定価格」「アプリ会員価格」は、公式サイトの価格の表示を分かりやすい言葉に置き換えたものです(意味が確かなものだけ。元の文言はパソコンでは印にマウスを重ねると出ます)。「まとめ買い」は1点の値下げではないため灰色にし、値下げの絞り込みには含めていません。価格は件数の横に書いた日の時点のものです。</p>
       <h3>洗濯・乾燥の表示</h3>

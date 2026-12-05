@@ -23,7 +23,7 @@ MIN_ITEMS = 5
 src = open(os.path.join(SITE, "data.js"), encoding="utf-8").read()
 DATA = json.loads(src[src.index("=") + 1:].strip().rstrip(";"))
 P = DATA["products"]
-BRAND_LABEL = {"uniqlo": "ユニクロ", "gu": "GU", "muji": "無印良品"}
+BRAND_LABEL = {"uniqlo": "ユニクロ", "gu": "GU", "workman": "ワークマン", "muji": "無印良品"}
 
 # カテゴリ名 → URL の名前。ここに無いカテゴリはページを作らない(警告を出す)
 CAT_SLUG = {

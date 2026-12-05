@@ -242,8 +242,93 @@ def parse_care(wash_raw, care_text):
     return c
 
 
+WM_FILE = os.path.join(ROOT, "scraper", "workman-items.json")
+# ワークマンの公式分類のうち服でないもの(靴・道具・小物など)。収集結果の分類一覧を見て決めた
+WM_NOT_CLOTHES = re.compile(r"靴|シューズ|ブーツ|サンダル|長靴|スニーカー|サポーター|バッグ|リュック|ポーチ|ケース|用品|工具|道具|テント|チェア|テーブル|"
+                            r"寝袋|シュラフ|マット|ボトル|クッカー|ライト|ランタン|ベルト|膝当て|ヘルメット|メガネ|ゴーグル|マスク|傘|カバー|インソール|"
+                            r"中敷|ソール|紐|雑貨|ケア|洗剤|スプレー|ファン|バッテリー|ヒーター|クッション|寝具|毛布|シート|タオル")
+# 作業用の手袋・エプロン・使い捨て品なども比べる対象にしない
+WM_NOT_CLOTHES_EXTRA = re.compile(r"背抜き|スベリ止め|合皮|PU手袋|耐油|ゴム手袋|使い捨て|耐切創|軍手|革手袋|エプロン|不織布|つなぎ|墜落|安全帯|反射ベスト|誘導灯|食品白衣|食品加工")
+# 公式分類から決めるもの(下着は「パンツ」の語に引っ張られないよう先に決める)
+WM_CAT_FIRST = [("インナー・肌着", r"ボクサーパンツ|トランクス|ショーツ|インナートップス|コンプレッション|カップ付きインナー|ブラジャー")]
+WM_CAT_FALLBACK = [("アウター", r"レイン|ヤッケ|防水防寒")]
+WM_GENDER = [("キッズ", r"キッズ|ジュニア|子供|こども"), ("ウィメンズ", r"レディース|ウィメンズ|女性|WOMEN|WOMAN"), ("メンズ", r"メンズ|MEN'?S|紳士")]
+
+
+def wm_care_tokens(icons):
+    """ワークマンの洗濯表示アイコンの名前を、ユニクロ式の語(parse_care が読む形)に直す"""
+    out = []
+    for a in icons:
+        a = a.replace("　", " ")
+        if a.startswith("洗濯機可能"):
+            out.append("洗濯機可")
+        elif a.startswith("手洗い"):
+            out.append("手洗い可")
+        elif "家庭" in a and "禁止" in a or a.startswith("洗濯処理禁止"):
+            out.append("家庭での洗濯不可")
+        elif "タンブル乾燥" in a:  # 例: 「低い温度でタンブル乾燥可能(排気温度上限60℃)」
+            out.append("乾燥機不可" if "禁止" in a else "乾燥機可")
+        elif "ドライクリーニング" in a:  # 例: 「石油系溶剤による弱いドライクリーニング可能」
+            out.append("ドライクリーニング不可" if "禁止" in a else "ドライクリーニング可")
+    return out
+
+
+def wm_comp(text):
+    """「本体(チャコール):綿75%・ポリエステル25%」のような行を GU 式の1行にする。色ごとの表記は最初の色だけ使う"""
+    text = (text or "").replace("％", "%")
+    lines = [re.sub(r"\s*※.*$", "", ln) for ln in text.split("\n") if "%" in ln and not ln.lstrip().startswith("※")]
+    out, seen = [], set()
+    for ln in lines:
+        ln = re.sub(r"%\s*[(（][^)）]*[)）]", "%", ln)  # 「ナイロン80%(CORDURA®)」
+        ln = re.sub(r"\s*(\d+)\s*%\s+(?=\S)", r"\1%・", ln)  # 「ポリエステル 95% ポリウレタン 5%」
+        ln = re.sub(r"^\s*([^:：(（]{1,12})[(（][^)）]*[)）]\s*([:：])", r"\1\2", ln)  # 見出しの色名を外す
+        label = re.split(r"[:：]", ln)[0] if re.search(r"[:：]", ln) else ""
+        if label in seen:  # 2色目以降の同じ部位は使わない
+            continue
+        seen.add(label)
+        out.append(ln)
+    return ",".join(out)
+
+
+def load_workman():
+    if not os.path.exists(WM_FILE):
+        return None
+    raw = json.load(open(WM_FILE, encoding="utf-8"))
+    out = []
+    for it in raw["items"]:
+        name, cat = it.get("name", ""), it.get("category", "")
+        if not it.get("price") or WM_NOT_CLOTHES.search(cat) or WM_NOT_CLOTHES_EXTRA.search(cat + " " + name) or NOT_CLOTHES.search(name):
+            continue
+        comp = wm_comp(it.get("matText"))
+        mats, fill, segs = parse_composition(comp)
+        if not mats or abs(sum(m["p"] for m in mats) - 100) > 1:  # 混率が無い・合計が100%にならない商品は比べられないので載せない
+            continue
+        tokens = wm_care_tokens(it.get("wash") or [])
+        notes = "\n".join(ln for ln in (it.get("matText") or "").split("\n") if ln.lstrip().startswith("※"))
+        care = parse_care(", ".join(tokens), notes)
+        g = next((gg for gg, pat in WM_GENDER if re.search(pat, name + " " + cat)), "")
+        cat_site = (next((c for c, pat in WM_CAT_FIRST if re.search(pat, cat)), "")
+                    or ("インナー・肌着" if re.search(r"インナー(?!ダウン|ベスト|ジャケット|フリース)", name) else "")
+                    or classify({"breadcrumbs": {"subcategory": {"locale": cat}}}, name, "")
+                    or next((c for c, pat in WM_CAT_FALLBACK if re.search(pat, cat)), ""))
+        if not cat_site:
+            continue
+        out.append({
+            "id": f"workman-{it['key']}", "b": "workman", "n": name, "g": g, "cat": cat_site,
+            "tags": sorted(set(it.get("func") or [])), "p": int(it["price"]), "bp": int(it["price"]),
+            "img": None, "imgs": {}, "url": it["url"],
+            "col": [], "sz": [],  # 色・サイズは1ページ分しか読まないので全部は分からない。不完全な一覧は出さない
+            "r": None, "rc": 0, "mat": mats, "fill": fill, "parts": segs, "comp": comp,
+            "alt": len(re.findall(r"本体", it.get("matText") or "")) > 1,
+            "wash": "、".join(a.replace("　", " ") for a in it.get("wash") or []),
+            "pf": [],  # sale_fg の意味は未確認なので値下げとは表示しない
+            "machine": care["machine"] in ("可", "ネット"), "hand": care["hand"], "care": care,
+        })
+    return raw.get("fetchedAt", ""), out
+
+
 def main():
-    src = sys.argv[sys.argv.index("--src") + 1] if "--src" in sys.argv else DATA  # 例: --src data/next
+    src =sys.argv[sys.argv.index("--src") + 1] if "--src" in sys.argv else DATA  # 例: --src data/next
     products, meta = [], {}
     for fn in sorted(os.listdir(src)):
         if not (fn.startswith("raw-") and fn.endswith(".json")):
@@ -307,6 +392,10 @@ def main():
                 "care": care,
             })
             meta[brand]["count"] += 1
+    wm = load_workman()
+    if wm:
+        products += wm[1]
+        meta["workman"] = {"fetchedAt": wm[0], "count": len(wm[1])}
     # 同名・同価格・同対象の商品(柄違い・限定色など)は1枚のカードにまとめる
     merged, order = {}, []
     for pr in products:
