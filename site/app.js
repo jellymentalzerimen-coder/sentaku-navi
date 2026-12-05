@@ -29,7 +29,7 @@
   const CARE_FN = Object.fromEntries(CARE_OPTS.map(([k, , f]) => [k, f]));
   const CARE_NAME = Object.fromEntries(CARE_OPTS.map(([k, l]) => [k, l]));
   const BRAND_LABEL = { uniqlo: "ユニクロ", gu: "GU", workman: "ワークマン", muji: "無印良品" };
-  // 画像を載せないブランド(運営の方針で画像は表示しない。商品名と公式ページへのリンクだけ)
+  // 画像を載せないブランド(運営の方針で写真は表示しない。服の種類ごとの共通のイメージ図と公式ページへのリンクだけ)
   const NO_IMG_BRANDS = new Set(["workman"]);
   const MAX_CMP = 4;
   const PAGE = 60;
@@ -489,10 +489,48 @@
     const bg = cols.length ? `linear-gradient(90deg, ${cols.map((c, i) => `${c} ${(i / cols.length) * 100}% ${((i + 1) / cols.length) * 100}%`).join(", ")})` : "var(--surface-2)";
     return `<span class="ph" title="画像は表示しない設定です"><span class="ph-cols" style="background:${bg}"></span></span>`;
   }
+  // 画像を載せないブランド用の「イメージ図」。商品の写真ではなく、服の種類ごとの共通の線画(どの商品も同じ形)
+  const SIL_LONG = "M30 15 L42 12 Q50 20 58 12 L70 15 L84 30 L90 72 L80 74 L72 42 L72 88 L28 88 L28 42 L20 74 L10 72 L16 30 Z";
+  const SIL = {
+    tee: `<path d="M30 15 L42 12 Q50 20 58 12 L70 15 L88 30 L78 42 L70 36 L70 88 L30 88 L30 36 L22 42 L12 30 Z"/>`,
+    long: `<path d="${SIL_LONG}"/>`,
+    hoodie: `<path d="${SIL_LONG}"/><path d="M36 15 Q50 -4 64 15 Q50 26 36 15 Z"/><path class="l" d="M38 66 L62 66 L60 78 L40 78 Z"/>`,
+    shirt: `<path d="${SIL_LONG}"/><path class="l" d="M42 12 L50 24 L58 12 M50 24 L50 88"/><path class="l" d="M42 12 L44 22 L50 24 L56 22 L58 12"/>`,
+    outer: `<path d="M28 13 L42 10 Q50 14 58 10 L72 13 L86 30 L91 76 L80 78 L74 44 L74 90 L26 90 L26 44 L20 78 L9 76 L14 30 Z"/><path class="l" d="M50 14 L50 90 M42 10 L50 22 L58 10"/>`,
+    vest: `<path d="M32 12 L42 12 Q50 32 58 12 L68 12 L72 32 L72 88 L28 88 L28 32 Z"/><path class="l" d="M50 30 L50 88"/>`,
+    pants: `<path d="M30 10 L70 10 L76 92 L58 92 L50 36 L42 92 L24 92 Z"/>`,
+    shorts: `<path d="M28 34 L72 34 L76 70 L54 70 L50 54 L46 70 L24 70 Z"/>`,
+    skirt: `<path d="M36 20 L64 20 L78 84 L22 84 Z"/>`,
+    dress: `<path d="M40 10 L46 10 Q50 16 54 10 L60 10 L62 32 L76 88 L24 88 L38 32 Z"/>`,
+    sock: `<path d="M38 10 L58 10 L58 60 L78 72 Q88 80 80 88 L48 88 Q34 86 38 72 Z"/>`,
+    cap: `<path d="M22 62 Q24 30 50 28 Q76 30 78 62 Z"/><path d="M14 62 L86 62 L90 68 L10 68 Z"/>`,
+    scarf: `<path d="M22 38 Q50 28 78 38 L78 68 Q50 58 22 68 Z"/>`,
+    other: `<path class="l" d="M44 28 Q44 20 50 20 Q56 20 56 26 Q56 30 50 34 L14 62 L86 62 Z"/>`,
+  };
+  function silKind(p) {
+    const n = p.n;
+    const rules = [
+      ["cap", /帽|キャップ|ハット|ビーニー|ワッチ|バラクラバ/], ["scarf", /ネックウォーマー|マフラー|スヌード|フードウォ|ティペット|イヤーバンド/],
+      ["sock", /ソックス|靴下/], ["other", /アームスリーブ|カーフスリーブ|手袋|グローブ/],
+      ["shorts", /ボクサー|トランクス|ブリーフ|ショーツ|ショート(パンツ)?$|ハーフパンツ|短パン/],
+      ["pants", /タイツ|レギンス|パンツ|ズボン|スラックス|カーゴ|ジーンズ|ジョガー/], ["vest", /ベスト|ジレ/],
+      ["hoodie", /パーカー|フーディ|パーカ$/], ["outer", /ジャケット|ブルゾン|コート|ダウン|ヤッケ|レイン|ジャンパー(?!スカート)|アウター/],
+      ["dress", /ワンピース|サロペット|ジャンパースカート|ジャンスカ/], ["skirt", /スカート/],
+      ["shirt", /(?<!T|Ｔ|ポロ|スウェット)シャツ(?!.*T)/], ["long", /長袖|ロングスリーブ|タートル|[789]分袖/],
+      ["tee", /半袖|ノースリーブ|Tシャツ|Ｔシャツ|ポロ/],
+    ];
+    for (const [k, re] of rules) if (re.test(n)) return k;
+    return { "アウター": "outer", "パンツ": "pants", "スカート・ワンピース": "skirt", "シャツ・ブラウス": "shirt", "Tシャツ・カットソー": "tee",
+      "スウェット・パーカ": "long", "ニット・カーディガン": "long", "フリース": "long", "インナー・肌着": "long", "ルームウェア": "long" }[p.cat] || "other";
+  }
+  function silhouette(p) {
+    return `<span class="sil" title="イメージ図です。実物の画像は${esc(BRAND_LABEL[p.b])}の公式サイトで確認してください">`
+      + `<svg viewBox="0 0 100 100" aria-hidden="true">${SIL[silKind(p)]}</svg><span class="sil-note">イメージ図(実物ではありません)</span></span>`;
+  }
   function img(p, cls = "", src = p.img) {
     if (!CONFIG.images) return placeholder(p);
     return src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="${cls}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'noimg',textContent:'画像なし'}))">`
-      : NO_IMG_BRANDS.has(p.b) ? `<span class="noimg">画像は${esc(BRAND_LABEL[p.b])}の公式サイトで</span>` : `<span class="noimg">画像なし</span>`;
+      : NO_IMG_BRANDS.has(p.b) ? silhouette(p) : `<span class="noimg">画像なし</span>`;
   }
   // ★の評価(公式の平均と件数をそのまま出す。評価なしは出さない)
   function stars(p) {
@@ -924,7 +962,7 @@
       <h3>データについて</h3>
       <p>${esc(b) || "データなし"}</p>
       <p>商品名・価格・素材・色・サイズ・評価は、各ブランドの公式サイトで公開されている情報を取得時点で集めたものです。価格や在庫は変わります。<b>購入前に必ず公式サイトで確認してください。</b></p>
-      <p>ユニクロ・GU の商品画像は公式サイト上の画像を直接表示しており、このサイトには保存していません。ワークマンの商品は画像を載せていません(商品名から公式ページで確認できます)。ワークマンは1商品につき1ページだけを読んでいるため、色・サイズの一覧と評価はありません。</p>
+      <p>ユニクロ・GU の商品画像は公式サイト上の画像を直接表示しており、このサイトには保存していません。ワークマンの商品は写真を載せず、服の種類ごとの共通のイメージ図(実物ではありません)を出しています。実物は商品名から公式ページで確認できます。ワークマンは1商品につき1ページだけを読んでいるため、色・サイズの一覧と評価はありません。</p>
       <h3>厚さの目安・価格表示</h3>
       <p>「厚さの目安」は商品名・公式の機能表示・中わたの有無から推定しています(例: エアリズム・シアー → 薄手、極暖・ダウン・ボア → 厚手)。「値下げ」「期間限定価格」「アプリ会員価格」は、公式サイトの価格の表示を分かりやすい言葉に置き換えたものです(意味が確かなものだけ。元の文言はパソコンでは印にマウスを重ねると出ます)。「まとめ買い」は1点の値下げではないため灰色にし、値下げの絞り込みには含めていません。価格は件数の横に書いた日の時点のものです。</p>
       <h3>洗濯・乾燥の表示</h3>

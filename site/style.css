@@ -177,6 +177,13 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
 .ph-cols { flex: 1; opacity: .85; }
 .ph-name { padding: 6px 10px; font-size: 12px; color: var(--muted); background: var(--surface-2); }
 .detail-img, .mini, .tray-item, .cmp th button { position: relative; }
+/* 画像を載せないブランドのイメージ図(写真ではない共通の線画) */
+.sil { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface-2); }
+.sil svg { width: 62%; max-height: 78%; fill: #c7cbd1; stroke: #9aa0a8; stroke-width: 1.2; stroke-linejoin: round; }
+.sil svg .l { fill: none; }
+.sil-note { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 10px; color: var(--muted); }
+.tray-item .sil-note { display: none; }
+.mini .sil, .cmp .sil { position: relative; aspect-ratio: 3/4; }
 .mini .ph, .cmp .ph { position: relative; aspect-ratio: 3/4; }
 .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 35; }
 
