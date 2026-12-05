@@ -55,8 +55,9 @@
       <ol><li><b>洗濯・乾燥</b>や<b>素材</b>で絞り込む</li><li>商品を押して<b>洗濯表示と素材</b>を確認</li><li>気になる服を<b>＋比較</b>で並べる</li></ol>
       <button class="icon-btn" id="howto-close" aria-label="使い方の案内を閉じる">×</button>
     </div>
+    <div class="notice" id="notice" role="status" hidden><p id="notice-text"></p><button class="icon-btn" id="notice-close" aria-label="お知らせを閉じる">×</button></div>
     <div class="toolbar">
-      <p class="count"><span id="count-range"></span><strong id="count">0</strong>件<span id="count-tail"></span></p>
+      <p class="count"><span id="count-range"></span><strong id="count">0</strong>件<span id="count-tail"></span><span class="sort-note" id="sort-note" hidden>評価順は★の平均とレビュー件数の両方で並べています(件数が少ない高評価は下がります)</span></p>
       <button class="primary-btn open-filters" id="open-filters"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" style="vertical-align:-3px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:2.2"><path d="M3 5h18M6 12h12M10 19h4"/></svg>洗濯・素材で絞り込む<span class="badge" id="filter-badge" hidden></span></button>
       <label class="sort"><span class="lbl">並べ替え:</span>
         <select id="sort"></select>

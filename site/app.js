@@ -119,7 +119,9 @@
     q.t = traitsOf(q);
     q.off = q.bp > q.p ? Math.round((1 - q.p / q.bp) * 100) : 0;
     q.pf = q.pf || [];
-    q.deal = q.off > 0 || q.pf.length > 0; // 公式の「期間限定価格」「値下げ」表示がある
+    // 公式の「値下げ」「期間限定価格」「アプリ会員特別価格」がある(まとめ買いだけの商品は1点の値段が下がっていないので含めない)
+    q.cutp = q.off > 0 || q.pf.some((f) => f === "値下げ" || /期間限定価格$|アプリ会員特別価格$/.test(f));
+    q.deal = q.cutp;
     q.fam = [...new Set(q.col.map(famOf).filter(Boolean))];
     q.col.forEach((c) => { const f = famOf(c); if (f && !FAM_HEX[f]) FAM_HEX[f] = MUTED[c[3]] || c[1]; });
     q.matIdx = Object.fromEntries(q.mat.map((m) => [m.n, m.p]));
@@ -133,6 +135,18 @@
     return q;
   });
   const BY_ID = new Map(P.map((p) => [p.id, p]));
+  // 「評価が高い順」は件数で重み付けした値で並べる(★5.0・1件が ★4.8・数千件より上に来ないように)。
+  // 値 = (r×rc + C×M) / (rc + M)。C=評価のある商品の平均、M=20件(評価件数の下位およそ4分の1)。表示する★と件数は公式の値のまま
+  // 価格の取得日(ブランドごとに違う時は古い方)。一覧の件数の横に出す
+  const PRICE_DATE = (() => {
+    const d = Object.values(DATA.brands).map((v) => v.fetchedAt).filter(Boolean).sort()[0] || "";
+    const m = d.match(/^\d{4}-(\d{2})-(\d{2})$/);
+    return m ? `${Number(m[1])}/${Number(m[2])}` : d;
+  })();
+  const RATE_M = 20;
+  const RATED = P.filter((p) => p.r && p.rc);
+  const RATE_C = RATED.length ? RATED.reduce((s, p) => s + p.r, 0) / RATED.length : 0;
+  P.forEach((p) => { p.rw = p.r && p.rc ? (p.r * p.rc + RATE_C * RATE_M) / (p.rc + RATE_M) : -1; });
 
   /* ---------- 状態 ---------- */
   const blank = () => ({
@@ -149,6 +163,10 @@
   let openView = ""; // 開いているダイアログ(商品 id か "cmp")。URL に残して共有できるようにする
   let matPick = "in"; // 素材チップを押した時に「含む」か「除く」か(画面上の切り替え)
   let page = 1;
+  // URL の指定をそのまま使えなかった時の一言(黙って直さない)。一覧が変わったら消す
+  let notices = [];
+  let noticeKey = "";
+  let askedPage = null; // URL の p の値(最初の描画で確かめる)
   const openGroups = new Set(["brand", "care", "mat", "trait", "gender"]);
 
   const PRESETS = [
@@ -164,7 +182,7 @@
     { id: "static", t: "静電気が苦手", s: "静電気の起きにくさ4以上", patch: { traits: { static: 4 } } },
     { id: "cotton", t: "綿100%", s: "本体が綿のみ", patch: { mats: [["綿", "in"]], matMin: 100 } },
     { id: "natural", t: "化学繊維なし", s: "合成繊維5種を除外", patch: { mats: SYNTHETIC.map((m) => [m, "ex"]) } },
-    { id: "sale", t: "期間限定・値下げ", s: "公式の価格表示あり", patch: { sale: true } },
+    { id: "sale", t: "期間限定・値下げ", s: "公式の値下げ・期間限定・会員価格(まとめ買いは除く)", patch: { sale: true } },
   ];
 
   const SORTS = [
@@ -211,6 +229,13 @@
     const list = (k) => (u.get(k) ? u.get(k).split(",").filter(Boolean) : []);
     s.q = u.get("q") || "";
     s.brands = new Set(list("b")); s.genders = new Set(list("g")); s.cats = new Set(list("c"));
+    notices = []; noticeKey = "";
+    const known = new Set(P.map((p) => p.cat));
+    const unknown = [...s.cats].filter((c) => !known.has(c));
+    if (unknown.length) {
+      unknown.forEach((c) => s.cats.delete(c));
+      notices.push(`「${unknown.join("」「").slice(0, 40)}」というカテゴリはないため、その指定を外して表示しています。`);
+    }
     for (const m of list("mi")) s.mats.set(m, "in");
     for (const m of list("mx")) s.mats.set(m, "ex");
     s.matMode = u.get("mm") === "or" ? "or" : "and";
@@ -226,7 +251,8 @@
     s.sort = SORTS.some(([k]) => k === u.get("s")) ? u.get("s") : "rec";
     s.preset = u.get("pr") || "";
     s.favOnly = u.get("fav") === "1";
-    page = Math.max(1, Number(u.get("p")) || 1);
+    askedPage = u.get("p");
+    page = Math.max(1, Math.floor(Number(askedPage)) || 1);
     S = s;
     cmp = list("cmp").filter((id) => BY_ID.has(id)).slice(0, MAX_CMP);
   }
@@ -268,7 +294,7 @@
   function sorted(list) {
     const inc = [...S.mats].filter(([, v]) => v === "in").map(([k]) => k);
     const key = {
-      rec: (p) => -p.rec, "price-asc": (p) => p.p, "price-desc": (p) => -p.p, rating: (p) => -((p.r || 0) * 1e7 + Math.min(p.rc, 9999999)),
+      rec: (p) => -p.rec, "price-asc": (p) => p.p, "price-desc": (p) => -p.p, rating: (p) => -(p.rw + Math.min(p.rc || 0, 1e6) * 1e-12), // 同じ値の時だけ件数の多い方を先に
       reviews: (p) => -p.rc, off: (p) => -p.off, name: null,
       mat: (p) => -inc.reduce((a, m) => a + (p.matIdx[m] || 0), 0),
     }[S.sort];
@@ -438,19 +464,21 @@
     return `<div class="tags">${keys.filter((k) => p.t[k] >= 3.5 || active.includes(k)).map((k) =>
       `<span class="tag ${p.t[k] >= 4 ? "good" : ""}">${TRAITS.find((t) => t.key === k).label} ${p.t[k].toFixed(1)}</span>`).join("")}</div>`;
   }
-  // 商品カードの洗濯・乾燥バッジ(公式表示)。乾燥機は素材の目安も小さく添える
-  function careBadges(p) {
+  // 商品カードの洗濯・乾燥バッジ。バッジは公式表示だけ(洗濯機 → 乾燥機の順で固定)。
+  // 公式に乾燥機の表示が無い時だけ、素材からの目安をバッジでなく小さい文字で添えて公式と区別する
+  const DRY_EST = ["乾燥機に不向き", "乾燥機は注意", "乾燥機に向く"];
+  function careBadges(p, withEst = true) {
     const c = p.care;
     const wcls = c.machine === "可" || c.machine === "ネット" ? "ok" : c.machine === "不可" ? "ng" : "na";
     const dcls = c.dryer === "可" ? "ok" : c.dryer === "不可" ? "ng" : "na";
-    const dm = p.dm && !c.dryer ? `<span class="cb dm dm${p.dm.lv}" title="素材から見た目安: ${esc(p.dm.by.join("・"))}">素材: 乾燥機${DRY_LABEL[p.dm.lv]}</span>` : "";
-    return `<div class="careb"><span class="cb ${wcls}">${washLabel(c)}</span><span class="cb ${dcls}">${dryerLabel(c)}</span>${dm}</div>`;
+    const est = withEst && p.dm && !c.dryer ? `<p class="care-est" title="素材から見た目安(公式の表示ではありません): ${esc(p.dm.by.join("・"))}">素材からの目安: <span class="dmc dm${p.dm.lv}">${DRY_EST[p.dm.lv]}</span></p>` : "";
+    return `<div class="careb" aria-label="公式の洗濯表示"><span class="cb ${wcls}">${washLabel(c)}</span><span class="cb ${dcls}">${dryerLabel(c)}</span></div>${est}`;
   }
   function careDetail(p) {
     const c = p.care;
     const dmTxt = p.dm ? `<b>${DRY_LABEL[p.dm.lv]}</b>(${p.dm.by.map((m) => `${esc(m)}: ${esc(DRY[m].why)}`).join(" / ")})` : "判定できません(素材情報が不足)";
     const conflict = p.dm && c.dryer === "可" && p.dm.lv < 2 ? `<br><span class="note">※公式表示では乾燥機OKです。生地の加工などで素材の一般的な傾向より強くなっていると考えられます。公式表示を優先してください。</span>` : "";
-    return `${careBadges(p)}
+    return `${careBadges(p, false)}
       <span class="note">公式の表示: ${esc(p.wash || "情報なし")}</span><br>
       <span class="note">素材から見た乾燥機の目安: ${dmTxt}</span>${conflict}`;
   }
@@ -470,17 +498,52 @@
     const w = Math.max(0, Math.min(100, (p.r / 5) * 100));
     return `<div class="stars" aria-label="評価 ${p.r.toFixed(1)}(${p.rc.toLocaleString()}件)"><span class="st" aria-hidden="true"><span class="st-on" style="width:${w}%">★★★★★</span>★★★★★</span><b>${p.r.toFixed(1)}</b><span class="rc">(${p.rc.toLocaleString()})</span></div>`;
   }
+  // 価格の表示: 公式の価格フラグを短く平易にする。対応が分かるものだけ言い換え、分からないものは原文のまま出す。
+  // 以前は10文字を超えると一律「期間限定価格」にしていて、「12/10までアプリ会員特別価格」も期間限定価格と出ていた(誤認のもと)
+  function priceLabels(p) {
+    const out = [];
+    for (const f of p.pf) {
+      // 公式の表記は「一部色サイズ対象」(中黒なし)。直前の表示への補足として小さく添える
+      if (/^一部色・?サイズ対象$/.test(f)) { if (out.length) { out[out.length - 1].sub = "一部の色・サイズ"; continue; } }
+      let m;
+      if (f === "値下げ") out.push({ t: "値下げ", cut: true });
+      else if ((m = f.match(/^(\d{1,2}\/\d{1,2})まで期間限定価格$/))) out.push({ t: `期間限定価格(${m[1]}まで)`, cut: true });
+      else if ((m = f.match(/^(?:(\d{1,2}\/\d{1,2})まで)?アプリ会員特別価格$/))) out.push({ t: `アプリ会員価格${m[1] ? `(${m[1]}まで)` : ""}`, cut: true });
+      else if (/まとめ買い/.test(f)) out.push({ t: f, cut: false }); // 1点の値段は下がっていない
+      else out.push({ t: f, cut: false });
+    }
+    return out;
+  }
   function priceHtml(p) {
-    return `<span class="price ${p.deal ? "sale" : ""}">${yen(p.p)}${p.off ? `<del>${yen(p.bp)}</del>` : ""}${p.pf.length ? `<span class="deal" title="${esc(p.pf.join(" / "))}">${esc(p.pf[0].length > 10 ? "期間限定価格" : p.pf[0])}</span>` : ""}</span>`;
+    const ls = priceLabels(p);
+    const tags = ls.map((l) => `<span class="deal${l.cut ? "" : " deal-n"}" title="公式の表示: ${esc(p.pf.join(" / "))}">${esc(l.t)}${l.sub ? `<small>・${esc(l.sub)}</small>` : ""}</span>`).join("");
+    // 取り消し線は公式の通常価格(prices.base)が今の価格より高い時だけ
+    return `<span class="price ${p.cutp ? "sale" : ""}">${yen(p.p)}${p.off ? `<del title="公式サイトの通常価格">通常${yen(p.bp)}</del>` : ""}${tags}</span>`;
+  }
+  // 色で絞り込んでいる時は、その色の画像を出す(手元の画像 URL の出し分けだけ。その色の画像が無ければ今の画像のまま)
+  function cardImgSrc(p) {
+    if (!S.colors.size || !p.imgs) return p.img;
+    const hit = p.col.find((c) => S.colors.has(famOf(c)) && p.imgs[c[2]]);
+    return hit ? p.imgs[hit[2]] : p.img;
+  }
+  // カードの色見本: 2色以上ある時だけ、最大6個と「全◯色」(公式に載っている色だけ)
+  // p.v は同名・同価格・同素材の別商品(柄違い・限定色など)を1枚にまとめた数なので「◯タイプ」と書く
+  const SW_MAX = 6;
+  function cardColors(p) {
+    if (!p.col || p.col.length < 2) return `<div class="card-colors" aria-hidden="true"></div>`; // 高さだけ確保して隣のカードと行をそろえる
+    const names = p.col.map((c) => c[0]).join("、");
+    const sw = p.col.slice(0, SW_MAX).map((c) => `<span class="csw" style="background:${esc(c[1])}" title="${esc(c[0])}"></span>`).join("");
+    return `<div class="card-colors" aria-label="全${p.col.length}色: ${esc(names)}">${sw}${p.col.length > SW_MAX ? `<span class="csw-more" aria-hidden="true">+${p.col.length - SW_MAX}</span>` : ""}<span class="csw-n" aria-hidden="true">全${p.col.length}色</span></div>`;
   }
   function card(p) {
     const inCmp = cmp.includes(p.id);
     // 通販サイトの並び: 画像 → ブランド → 商品名 → ★評価(件数) → 価格 → 洗濯・素材
     const traitsActive = Object.values(S.traits).some(Boolean) || S.sort.startsWith("t:");
     return `<article class="card">
-      <button class="card-img" data-open="${p.id}" aria-label="${esc(p.n)}の詳細">${img(p)}</button>
+      <button class="card-img" data-open="${p.id}" aria-label="${esc(p.n)}の詳細">${img(p, "", cardImgSrc(p))}</button>
       <div class="card-body">
-        <div class="card-brand"><span class="bn">${BRAND_LABEL[p.b]}</span><span class="card-meta">${esc(p.cat)}・${esc(p.g)}${p.thick !== "ふつう" ? `・<span class="thick ${p.thick === "厚手" ? "th-k" : "th-n"}">${p.thick}</span>` : ""}${p.v > 1 ? `・${p.v}種` : ""}</span></div>
+        <div class="card-brand"><span class="bn">${BRAND_LABEL[p.b]}</span><span class="card-meta">${esc(p.cat)}・${esc(p.g)}${p.thick !== "ふつう" ? `・<span class="thick ${p.thick === "厚手" ? "th-k" : "th-n"}">${p.thick}</span>` : ""}${p.v > 1 ? `・${p.v}タイプ` : ""}</span></div>
+        ${cardColors(p)}
         <button class="card-name" data-open="${p.id}">${esc(p.n)}</button>
         ${stars(p)}
         ${priceHtml(p)}
@@ -529,18 +592,41 @@
     </div>`;
   }
 
+  // 比較の追加などで一覧が同じままなら残し、条件・並び・ページが変わったら消す
+  function renderNotice(key) {
+    if (noticeKey && noticeKey !== key) notices = [];
+    noticeKey = notices.length ? key : "";
+    $("notice").hidden = !notices.length;
+    $("notice-text").textContent = notices.join(" ");
+  }
+
+  // 「目的から探す」の右に続きがある時だけ、右端を薄くぼかす
+  function updatePresetFade() {
+    const el = $("presets");
+    el.parentElement.classList.toggle("more", el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+  }
+
   let lastList = [];
   function render() {
     const list = sorted(P.filter((p) => matches(p)));
     lastList = list;
     const pages = Math.max(1, Math.ceil(list.length / PAGE));
     page = Math.min(Math.max(1, page), pages);
+    if (askedPage !== null) {
+      if (list.length && askedPage !== String(page)) notices.push(`指定されたページ(${askedPage.slice(0, 12)})はないため、${page}ページ目(全${pages}ページ)を表示しています。`);
+      askedPage = null;
+    }
+    renderNotice(`${page}|${list.map((p) => p.id).join()}`);
     const from = (page - 1) * PAGE;
     const to = Math.min(list.length, from + PAGE);
     // 通販サイトでおなじみの「◯件中 ◯〜◯件を表示」
     $("count").textContent = list.length.toLocaleString();
     $("count-range").textContent = "";
-    $("count-tail").textContent = list.length ? `中 ${(from + 1).toLocaleString()}〜${to.toLocaleString()}件を表示` : "";
+    $("count-tail").textContent = list.length ? `中 ${(from + 1).toLocaleString()}〜${to.toLocaleString()}件を表示・価格は${PRICE_DATE}時点` : "";
+    // 評価順の並べ方を明示する(★と件数は公式の値のまま。件数の少ない高評価が上に偏らないよう件数も加味)
+    // 古い index.html がキャッシュに残っていても止まらないように、要素が無ければ何もしない
+    const sortNote = $("sort-note");
+    if (sortNote) sortNote.hidden = S.sort !== "rating";
     $("count-foot").textContent = list.length.toLocaleString();
     $("grid").innerHTML = list.slice(from, to).map(card).join("");
     renderPager(pages);
@@ -570,7 +656,7 @@
       x.max = Math.max(x.max, p.p);
     }
     const keys = Object.keys(by);
-    $("brandsum").innerHTML = keys.length < 2 ? "" : keys.map((b) => {
+    $("brandsum").innerHTML = keys.length < 2 ? "" : `<span class="bs-label">いまの条件での件数</span>` + keys.map((b) => {
       const x = by[b];
       return `<div class="bs"><b>${BRAND_LABEL[b]}</b> ${x.n}件 <span class="note">${yen(x.min)}〜${yen(x.max)}</span>
         <button class="link-btn" data-open="${x.cheapest.id}" title="${esc(x.cheapest.n)}">最安を見る</button></div>`;
@@ -646,7 +732,10 @@
   }
 
   function renderPresets() {
+    const x = $("presets").scrollLeft;
     $("presets").innerHTML = PRESETS.map((p) => `<button class="preset" data-preset="${p.id}" aria-pressed="${S.preset === p.id}"><b>${p.t}</b><span>${p.s}</span></button>`).join("");
+    $("presets").scrollLeft = x;
+    updatePresetFade();
   }
 
   function renderTray() {
@@ -835,7 +924,7 @@
       <p>商品名・価格・素材・色・サイズ・評価は、各ブランドの公式サイトで公開されている情報を取得時点で集めたものです。価格や在庫は変わります。<b>購入前に必ず公式サイトで確認してください。</b></p>
       <p>商品画像は公式サイト上の画像を直接表示しており、このサイトには保存していません。</p>
       <h3>厚さの目安・価格表示</h3>
-      <p>「厚さの目安」は商品名・公式の機能表示・中わたの有無から推定しています(例: エアリズム・シアー → 薄手、極暖・ダウン・ボア → 厚手)。「期間限定価格」「値下げ」は公式サイトの表示をそのまま出しています。</p>
+      <p>「厚さの目安」は商品名・公式の機能表示・中わたの有無から推定しています(例: エアリズム・シアー → 薄手、極暖・ダウン・ボア → 厚手)。「値下げ」「期間限定価格」「アプリ会員価格」は、公式サイトの価格の表示を分かりやすい言葉に置き換えたものです(意味が確かなものだけ。元の文言はパソコンでは印にマウスを重ねると出ます)。「まとめ買い」は1点の値下げではないため灰色にし、値下げの絞り込みには含めていません。価格は件数の横に書いた日の時点のものです。</p>
       <h3>洗濯・乾燥の表示</h3>
       <p>「洗濯機OK」「乾燥機OK/NG」は各ブランド公式の洗濯表示と取り扱い注意の文から読み取っています。公式に書かれていない項目は「表示なし」としています。「素材から見た乾燥機の目安」は、繊維の一般的な性質(綿は縮みやすい、ウールはフェルト化する など)から出した参考情報で、本体の10%以上を占める素材のうち一番弱いものに合わせています。実際に乾燥機を使えるかは公式の洗濯表示を優先してください。</p>
       <h3>素材の特性の計算方法</h3>
@@ -1015,6 +1104,9 @@
   });
   $("logo").addEventListener("click", (e) => { e.preventDefault(); S = blank(); cmp = []; $("q").value = ""; page = 1; render(); });
   $("tray-open").addEventListener("click", () => openCompare());
+  $("presets").addEventListener("scroll", updatePresetFade, { passive: true });
+  window.addEventListener("resize", updatePresetFade);
+  $("notice-close").addEventListener("click", () => { notices = []; noticeKey = ""; $("notice").hidden = true; });
   $("tray-clear").addEventListener("click", () => { cmp = []; render(); });
   $("dlg-close").addEventListener("click", () => $("dlg").close());
   $("dlg").addEventListener("close", () => { openView = ""; toHash(); });

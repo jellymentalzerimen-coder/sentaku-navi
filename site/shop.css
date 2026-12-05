@@ -69,6 +69,18 @@
 .brandsum { margin: 0 0 12px; }
 .brandsum .bs { border-radius: 4px; }
 
+/* URL の指定を直した時の一言 */
+.notice { display: flex; align-items: center; gap: 8px; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 6px 6px 6px 12px; margin-bottom: 8px; font-size: 13px; }
+.notice[hidden] { display: none; }
+.notice p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notice .icon-btn { font-size: 18px; }
+.bs-label { align-self: center; font-size: 12px; font-weight: 700; color: var(--muted); }
+
+/* 「目的から探す」: 続きがある時は右端を薄くする(押す操作は下のボタンに通す) */
+.presets-wrap { position: relative; }
+.presets { flex: 1; min-width: 0; }
+.presets-wrap.more::after { content: ""; position: absolute; top: 0; bottom: 6px; right: 0; width: 44px; background: linear-gradient(90deg, transparent, var(--bg)); pointer-events: none; }
+
 /* 商品カード: ブランド → 名前 → ★ → 価格 → 洗濯・素材 */
 .grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .card { border-radius: 6px; box-shadow: none; }
@@ -89,6 +101,7 @@
 .price { font-size: 20px; color: var(--price); }
 .price.sale { color: var(--sale); }
 .card .careb { margin: 2px 0; }
+.card .matlabel { font-size: 13px; }
 .card .matbar { height: 6px; margin-top: 2px; }
 .card-foot { justify-content: flex-end; }
 
@@ -139,3 +152,22 @@
 .pr { font-size: 11px; font-weight: 700; border: 1px solid var(--muted); color: var(--muted); border-radius: 3px; padding: 0 5px; line-height: 1.5; }
 .aff-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
 .aff-links a { text-decoration: none; font-size: 13px; padding: 6px 14px; }
+/* 評価順の説明(並べ替えで評価順を選んだ時だけ) */
+.sort-note { display: block; font-size: 12px; color: var(--muted); font-weight: normal; margin-top: 2px; }
+/* カードの色見本(2色以上の時だけ) */
+.card-colors { display: flex; align-items: center; gap: 4px; margin: 2px 0 4px; min-height: 16px; font-size: 12px; color: var(--muted); }
+.card-colors .csw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); flex: none; }
+.card-colors .csw-more { font-size: 11px; }
+.card-colors .csw-n { margin-left: 4px; white-space: nowrap; }
+/* 価格のラベル: まとめ買いなど1点の値段が下がらないものは灰色 */
+.price .deal.deal-n { color: var(--muted); }
+.price .deal small { font-size: 10px; font-weight: normal; }
+.price del { font-size: 12px; color: var(--muted); margin-left: 4px; }
+/* 案5: カードの洗濯バッジは公式表示の2個を1行に固定。素材の目安は小さい文字で区別 */
+.card .careb { flex-wrap: nowrap; gap: 3px; }
+.card .cb { font-size: 11px; padding: 1px 5px; white-space: nowrap; }
+.care-est { margin: 0 0 2px; font-size: 11px; color: var(--muted); }
+.card .care-est .dmc { font-weight: 400; }
+/* 2個が1行に収まらない幅のカード(スマホの2列など)では、全カードで縦に並べて位置をそろえる(最長の組み合わせで約195px) */
+.card .card-body { container-type: inline-size; }
+@container (max-width: 199px) { .card .careb { flex-direction: column; align-items: flex-start; gap: 2px; } }
